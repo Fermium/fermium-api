@@ -79,4 +79,11 @@ import Testing
         #expect(html.contains("a { color: #123456; text-decoration: none; }"))
         #expect(html.contains(".get { background: #010101; }"))
     }
+
+    @Test func snippetsFollowThePort() {
+        let png = WallboardSample.description.endpoints.first { $0.snippets.isEmpty == false }!
+        let command = WallboardSample.description.curl(png, port: 51234)[0].command
+        #expect(command.contains("http://127.0.0.1:51234/"))
+        #expect(!command.contains("{base}"))
+    }
 }

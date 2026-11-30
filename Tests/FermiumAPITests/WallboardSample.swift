@@ -59,7 +59,7 @@ enum WallboardSample {
                                     summary: summary, detail: detail, parameters: parameters, body: content, bodyRequired: body != nil,
                                     responses: responses, mcpTool: tool)
         if png {
-            e.snippets = [Snippet(command: "curl -s \(authHeader) -o wall.png http://127.0.0.1:47320\(e.examplePath(fallback: pathExamples))")]
+            e.snippets = [Snippet(command: "curl -s \(authHeader) -o wall.png {base}\(e.examplePath(fallback: pathExamples))")]
         }
         return e
     }

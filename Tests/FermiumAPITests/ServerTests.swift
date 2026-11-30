@@ -125,11 +125,30 @@ private func run(_ body: (Harness) async throws -> Void, limits: APILimits? = ni
             }
         }
 
+        @Test func copyRuleShapesErrorMessages() async throws {
+            var description = SampleAPI.description
+            description.copyRule = { String($0.split(separator: ".").first ?? "") }
+            let h = try Harness(description: description)
+            try await h.start()
+            let missing = await h.exchange(h.get("/nothing-here"))
+            await h.stop()
+            #expect(missing.status == 404)
+            #expect(missing.text.contains("\"message\" : \"No endpoint at /nothing-here\""))
+        }
+
         @Test func oversizeBody() async throws {
             try await run { h in
                 let huge = Data(repeating: 0x78, count: 64 * 1024 * 1024 + 1)
                 let r = try await h.matches("guard-v1-body-too-large", h.post("/v1/print", body: huge, type: "application/pdf"))
                 #expect(r.status == 413)
+            }
+        }
+
+        @Test func hugeHeadersAreRefused() async throws {
+            try await run { h in
+                let request = h.get("/v1/health", headers: [("X-Padding", String(repeating: "a", count: 33 * 1024))])
+                #expect(await h.exchange(request).status == 431)
+                #expect(await h.exchange(h.get("/v1/health")).status == 200)
             }
         }
 

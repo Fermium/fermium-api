@@ -50,6 +50,7 @@ public struct APIReply: Sendable {
     public var headers: [(String, String)]
     public var body: Data
     public var errorCode: String?
+    public var errorMessage: String?
     public var stream: AsyncThrowingStream<Data, Error>?
 
     public init(status: Int, headers: [(String, String)] = [], body: Data = Data(), errorCode: String? = nil,
@@ -82,6 +83,7 @@ public struct APIReply: Sendable {
         var reply = json(JSONValue.object([("error", .object([("code", .string(code)), ("message", .string(message))]))]), status: status)
         reply.headers += headers
         reply.errorCode = code
+        reply.errorMessage = message
         return reply
     }
 

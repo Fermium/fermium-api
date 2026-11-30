@@ -9,10 +9,14 @@ public struct MCPToolResult: Sendable {
 
     public var parts: [Part]
     public var isError: Bool
+    public var structured: JSONValue?
+    public var reportsStatus: Bool
 
-    public init(_ parts: [Part], isError: Bool = false) {
+    public init(_ parts: [Part], isError: Bool = false, structured: JSONValue? = nil, reportsStatus: Bool = false) {
         self.parts = parts
         self.isError = isError
+        self.structured = structured
+        self.reportsStatus = reportsStatus
     }
 
     public static func text(_ text: String) -> MCPToolResult {
@@ -33,8 +37,10 @@ public struct MCPToolAnnotations: Sendable {
     public var destructive: Bool?
     public var idempotent: Bool?
     public var openWorld: Bool?
+    public var repeatsTitle: Bool
 
-    public init(readOnly: Bool? = nil, destructive: Bool? = nil, idempotent: Bool? = nil, openWorld: Bool? = nil) {
+    public init(readOnly: Bool? = nil, destructive: Bool? = nil, idempotent: Bool? = nil, openWorld: Bool? = nil, repeatsTitle: Bool = false) {
+        self.repeatsTitle = repeatsTitle
         self.readOnly = readOnly
         self.destructive = destructive
         self.idempotent = idempotent
@@ -47,11 +53,14 @@ public struct MCPTool: Sendable {
     public var title: String
     public var description: String
     public var inputSchema: Schema
+    public var inputSchemaJSON: JSONValue?
     public var annotations: MCPToolAnnotations?
     public var call: @Sendable (JSONValue) async throws -> MCPToolResult
 
     public init(name: String, title: String, description: String, inputSchema: Schema = .object([]),
-                annotations: MCPToolAnnotations? = nil, call: @escaping @Sendable (JSONValue) async throws -> MCPToolResult) {
+                inputSchemaJSON: JSONValue? = nil, annotations: MCPToolAnnotations? = nil,
+                call: @escaping @Sendable (JSONValue) async throws -> MCPToolResult) {
+        self.inputSchemaJSON = inputSchemaJSON
         self.name = name
         self.title = title
         self.description = description

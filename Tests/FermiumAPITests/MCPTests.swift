@@ -251,6 +251,32 @@ struct MCPToolTests {
         }
     }
 
+    @Test func toolsCanSendStructuredResultsAndRawSchemas() async throws {
+        let shaped = MCPTool(
+            name: "shaped", title: "Shaped", description: "Returns structured content.",
+            inputSchemaJSON: ["type": "object", "properties": ["n": ["type": ["number", "string"]]], "additionalProperties": false],
+            annotations: MCPToolAnnotations(readOnly: true, destructive: false, openWorld: false, repeatsTitle: true)
+        ) { _ in
+            MCPToolResult([.text("{\"a\":1}")], structured: ["a": 1], reportsStatus: true)
+        }
+        try await runMCP(MCPSample.configuration(tools: [shaped])) { h in
+            var mcp = MCPClient(h)
+            try await mcp.open()
+            let listed = ToolReply(response: try await mcp.rpc("tools/list"))
+            let tool = (listed.result?["tools"] as? [[String: Any]])?.first
+            let schema = tool?["inputSchema"] as? [String: Any]
+            #expect(schema?["additionalProperties"] as? Bool == false)
+            #expect(((schema?["properties"] as? [String: Any])?["n"] as? [String: Any])?["type"] as? [String] == ["number", "string"])
+            let annotations = tool?["annotations"] as? [String: Any]
+            #expect(annotations?["title"] as? String == "Shaped")
+            #expect(annotations?["openWorldHint"] as? Bool == false)
+            let called = try await mcp.call("shaped")
+            #expect((called.result?["structuredContent"] as? [String: Any])?["a"] as? Int == 1)
+            #expect(called.result?["isError"] as? Bool == false)
+            #expect(called.text == "{\"a\":1}")
+        }
+    }
+
     @Test func endpointsBecomeTools() {
         let endpoint = SampleAPI.description.endpoints[2]
         let tool = MCPTool.from(endpoint) { _ in .text("ok") }
@@ -324,6 +350,27 @@ struct MCPGuardTests {
             r = await h.exchange(mcp.request("POST", body), mode: .firstEvent)
             #expect(r.status == 200)
         }
+    }
+
+    @Test func foreignOriginsAreRefusedBeforeASessionExists() async throws {
+        try await runMCP { h in
+            let mcp = MCPClient(h)
+            let r = await h.exchange(mcp.request("GET", nil, headers: [("Origin", "https://evil.example.com")]))
+            #expect(r.status == 403)
+            #expect(r.text.contains("origin_not_allowed"))
+        }
+    }
+
+    @Test func mcpRequestsCountTowardsTheRateLimit() async throws {
+        let limits = APILimits(maxBodyBytes: 1024 * 1024, requestsPerMinute: 3, buckets: [:])
+        let h = try Harness(limits: limits, mcp: MCPSample.configuration())
+        try await h.start()
+        let mcp = MCPClient(h)
+        var statuses: [Int] = []
+        for _ in 0..<4 { statuses.append(await h.exchange(mcp.request("GET", nil)).status) }
+        await h.stop()
+        #expect(statuses.last == 429)
+        #expect(statuses.dropLast().allSatisfy { $0 != 429 })
     }
 
     @Test func theMCPSwitchIsLive() async throws {

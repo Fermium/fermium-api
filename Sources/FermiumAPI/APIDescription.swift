@@ -139,7 +139,9 @@ public struct APIDescription: Sendable {
     }
 
     public func curl(_ e: Endpoint, port: Int) -> [Snippet] {
-        if !e.snippets.isEmpty { return e.snippets }
+        if !e.snippets.isEmpty {
+            return e.snippets.map { Snippet(title: $0.title, command: $0.command.replacingOccurrences(of: "{base}", with: baseURL(port: port))) }
+        }
         var parts = ["curl -s"]
         if e.verb != .get { parts.append("-X \(e.verb.rawValue)") }
         if e.authenticated { parts.append(authHeader) }

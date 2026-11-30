@@ -12,6 +12,13 @@ public final class APIServerState: Sendable {
         public var http = true
         public var mcp = false
         public var port = 0
+
+        public init(token: String = "", http: Bool = true, mcp: Bool = false, port: Int = 0) {
+            self.token = token
+            self.http = http
+            self.mcp = mcp
+            self.port = port
+        }
     }
 
     private let lock: OSAllocatedUnfairLock<Snapshot>
@@ -79,7 +86,10 @@ struct APIResponder: HTTPResponder {
     func respond(to request: Request, context: APIContext) async throws -> Hummingbird.Response {
         let started = ContinuousClock.now
         let path = request.uri.path
-        let reply = await route(request, context, path: path)
+        var reply = await route(request, context, path: path)
+        if let rule = configuration.description.copyRule, let code = reply.errorCode, let message = reply.errorMessage {
+            reply = .error(code: code, message: rule(message), status: reply.status, headers: reply.headers.filter { $0.0.lowercased() != "content-type" })
+        }
         let ms = (ContinuousClock.now - started).components
         let elapsed = Double(ms.seconds) * 1000 + Double(ms.attoseconds) / 1e15
         let line = "\(request.method.rawValue) \(path) \(reply.status) \(String(format: "%.0f", elapsed)) ms\(reply.errorCode.map { " (\($0))" } ?? "")"
@@ -96,6 +106,10 @@ struct APIResponder: HTTPResponder {
     private func route(_ request: Request, _ context: APIContext, path: String) async -> APIReply {
         let s = state.snapshot
         if let refused = guardrail.checkPeer(context.remoteIP) { return refused }
+        let headerBytes = request.headers.reduce(0) { $0 + $1.name.canonicalName.utf8.count + $1.value.utf8.count + 4 }
+        if headerBytes > configuration.limits.maxHeaderBytes {
+            return .error(code: "bad_http", message: wire("Headers are too large"), status: 431)
+        }
         if let refused = guardrail.checkHost(request.head.authority, port: s.port) { return refused }
         let method = request.method.rawValue
 
@@ -113,9 +127,11 @@ struct APIResponder: HTTPResponder {
 
         if path == "/mcp", let sessions, let mcp = configuration.mcp {
             guard s.mcp else { return .error(.notFound(wire("MCP server is off"), code: "mcp_off")) }
-            if mcp.originPolicy == .refuseAny,
-               let refused = guardrail.checkOrigin(request.headers[.origin], policy: .refuseAny, method: method, path: path) { return refused }
+            if let refused = guardrail.checkOrigin(request.headers[.origin], policy: mcp.originPolicy, method: method, path: path) { return refused }
             if let refused = guardrail.checkBearer(request.headers[.authorization], token: s.token, method: method, path: path) { return refused }
+            if let wait = limiter.admit(bucket: nil) {
+                return .error(code: "rate_limited", message: wire("Too many requests. Try again in \(wait) seconds"), status: 429, headers: [("Retry-After", String(wait))])
+            }
             guard let apiRequest = await collect(request, path: path) else {
                 let megabytes = configuration.limits.maxBodyBytes / 1_048_576
                 return .error(code: "too_large", message: wire("Requests can be at most \(megabytes) MB"), status: 413)

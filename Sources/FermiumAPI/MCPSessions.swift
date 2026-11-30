@@ -137,10 +137,10 @@ actor MCPSessions {
     }
 
     private static func listing(_ tool: MCPTool) -> Tool {
-        let schema = tool.inputSchema.json { $0 }.serialized()
+        let schema = (tool.inputSchemaJSON ?? tool.inputSchema.json { $0 }).serialized()
         let value = (try? JSONDecoder().decode(MCP.Value.self, from: Data(schema.utf8))) ?? .object(["type": "object"])
         let hints = tool.annotations.map {
-            Tool.Annotations(readOnlyHint: $0.readOnly, destructiveHint: $0.destructive, idempotentHint: $0.idempotent, openWorldHint: $0.openWorld)
+            Tool.Annotations(title: $0.repeatsTitle ? tool.title : nil, readOnlyHint: $0.readOnly, destructiveHint: $0.destructive, idempotentHint: $0.idempotent, openWorldHint: $0.openWorld)
         } ?? Tool.Annotations()
         return Tool(name: tool.name, title: tool.title, description: tool.description, inputSchema: value, annotations: hints)
     }
@@ -172,7 +172,8 @@ actor MCPSessions {
             case .png(let data): .image(data: data.base64EncodedString(), mimeType: "image/png", annotations: nil, _meta: nil)
             }
         }
-        return CallTool.Result(content: parts, isError: result.isError ? true : nil)
+        let structured = result.structured.flatMap { try? JSONDecoder().decode(MCP.Value.self, from: Data($0.serialized().utf8)) }
+        return CallTool.Result(content: parts, structuredContent: structured, isError: result.isError || result.reportsStatus ? result.isError : nil)
     }
 }
 
