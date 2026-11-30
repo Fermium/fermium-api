@@ -106,6 +106,10 @@ struct APIResponder: HTTPResponder {
     private func route(_ request: Request, _ context: APIContext, path: String) async -> APIReply {
         let s = state.snapshot
         if let refused = guardrail.checkPeer(context.remoteIP) { return refused }
+        if let declared = request.headers[.contentLength].flatMap({ Int($0) }), declared > configuration.limits.maxBodyBytes {
+            let megabytes = configuration.limits.maxBodyBytes / 1_048_576
+            return .error(code: "too_large", message: wire("Requests can be at most \(megabytes) MB"), status: 413, headers: [("Connection", "close")])
+        }
         let headerBytes = request.headers.reduce(0) { $0 + $1.name.canonicalName.utf8.count + $1.value.utf8.count + 4 }
         if headerBytes > configuration.limits.maxHeaderBytes {
             return .error(code: "bad_http", message: wire("Headers are too large"), status: 431)

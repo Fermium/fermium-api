@@ -322,8 +322,8 @@ struct MCPGuardTests {
             host.host = "evil.example:\(h.port)"
             r = try await h.matches("guard-bad-host-mcp", host)
             #expect(r.status == 403)
-            let huge = Data(repeating: 0x78, count: 64 * 1024 * 1024 + 1)
-            r = try await h.matches("guard-mcp-body-too-large", h.post("/mcp", body: huge, type: "application/json", headers: [("Accept", "application/json, text/event-stream")]))
+            let declared = RawRequest(method: "POST", path: "/mcp", headers: h.auth([("Content-Type", "application/json"), ("Content-Length", String(64 * 1024 * 1024 + 1))]), body: nil)
+            r = await h.exchange(declared, mode: .headersOnly)
             #expect(r.status == 413)
             r = try await h.matches("guard-wrong-method-mcp", RawRequest(method: "PUT", path: "/mcp", headers: h.auth([("Accept", "application/json, text/event-stream")]), body: Data()))
             #expect(r.status == 400)
