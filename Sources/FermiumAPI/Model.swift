@@ -35,7 +35,7 @@ public indirect enum Schema: Sendable {
         }
     }
 
-    func fields(in description: APIDescription) -> [Field] {
+    public func fields(in description: APIDescription) -> [Field] {
         switch self {
         case .object(let fields, _): fields
         case .ref(let name, _): description.component(name)?.fields(in: description) ?? []

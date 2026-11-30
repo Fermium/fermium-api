@@ -106,7 +106,8 @@ struct APIResponder: HTTPResponder {
     private func route(_ request: Request, _ context: APIContext, path: String) async -> APIReply {
         let s = state.snapshot
         if let refused = guardrail.checkPeer(context.remoteIP) { return refused }
-        if let declared = request.headers[.contentLength].flatMap({ Int($0) }), declared > configuration.limits.maxBodyBytes {
+        if configuration.limits.refusesOversizeBeforeReading,
+           let declared = request.headers[.contentLength].flatMap({ Int($0) }), declared > configuration.limits.maxBodyBytes {
             let megabytes = configuration.limits.maxBodyBytes / 1_048_576
             return .error(code: "too_large", message: wire("Requests can be at most \(megabytes) MB"), status: 413, headers: [("Connection", "close")])
         }
@@ -131,9 +132,10 @@ struct APIResponder: HTTPResponder {
 
         if path == "/mcp", let sessions, let mcp = configuration.mcp {
             guard s.mcp else { return .error(.notFound(wire("MCP server is off"), code: "mcp_off")) }
-            if let refused = guardrail.checkOrigin(request.headers[.origin], policy: mcp.originPolicy, method: method, path: path) { return refused }
+            if mcp.checksOriginBeforeSession,
+               let refused = guardrail.checkOrigin(request.headers[.origin], policy: mcp.originPolicy, method: method, path: path) { return refused }
             if let refused = guardrail.checkBearer(request.headers[.authorization], token: s.token, method: method, path: path) { return refused }
-            if let wait = limiter.admit(bucket: nil) {
+            if mcp.rateLimited, let wait = limiter.admit(bucket: nil) {
                 return .error(code: "rate_limited", message: wire("Too many requests. Try again in \(wait) seconds"), status: 429, headers: [("Retry-After", String(wait))])
             }
             guard let apiRequest = await collect(request, path: path) else {

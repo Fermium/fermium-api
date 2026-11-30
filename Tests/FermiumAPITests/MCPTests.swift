@@ -37,8 +37,9 @@ enum MCPSample {
     }
 
     static func configuration(tools: [MCPTool] = [echo, image, failing], originPolicy: RequestGuard.OriginPolicy = .allowLoopback,
-                              idleTimeout: TimeInterval = 3600) -> MCPConfiguration {
-        MCPConfiguration(name: "peel-good", instructions: instructions, tools: tools, originPolicy: originPolicy, idleTimeout: idleTimeout)
+                              idleTimeout: TimeInterval = 3600, checksOriginBeforeSession: Bool = true, rateLimited: Bool = true) -> MCPConfiguration {
+        MCPConfiguration(name: "peel-good", instructions: instructions, tools: tools, originPolicy: originPolicy, idleTimeout: idleTimeout,
+                         checksOriginBeforeSession: checksOriginBeforeSession, rateLimited: rateLimited)
     }
 
     static func wire(_ message: String) -> String { message + "." }
@@ -371,6 +372,34 @@ struct MCPGuardTests {
         await h.stop()
         #expect(statuses.last == 429)
         #expect(statuses.dropLast().allSatisfy { $0 != 429 })
+    }
+
+    @Test func mcpCanBeLeftOutOfTheRateLimit() async throws {
+        let limits = APILimits(maxBodyBytes: 1024 * 1024, requestsPerMinute: 3, buckets: [:])
+        let h = try Harness(limits: limits, mcp: MCPSample.configuration(rateLimited: false))
+        try await h.start()
+        let mcp = MCPClient(h)
+        var statuses: [Int] = []
+        for _ in 0..<6 { statuses.append(await h.exchange(mcp.request("GET", nil)).status) }
+        let health = await h.exchange(h.get("/v1/health")).status
+        await h.stop()
+        #expect(!statuses.contains(429))
+        #expect(health == 200)
+    }
+
+    @Test func theOriginCheckCanBeLeftToTheTransport() async throws {
+        try await runMCP(MCPSample.configuration(checksOriginBeforeSession: false)) { h in
+            let mcp = MCPClient(h)
+            var r = await h.exchange(mcp.request("GET", nil, headers: [("Origin", "https://evil.example.com")]))
+            #expect(r.status == 400)
+            #expect(!r.text.contains("origin_not_allowed"))
+            r = await h.exchange(mcp.request("POST", MCPClient.initializeBody, headers: [("Origin", "http://evil.example")]), mode: .firstEvent)
+            #expect(r.status == 403)
+            #expect(r.text.contains("Origin not allowed"))
+            #expect(!r.text.contains("origin_not_allowed"))
+            r = await h.exchange(mcp.request("POST", MCPClient.initializeBody, headers: [("Origin", "http://127.0.0.1:\(h.port)")]), mode: .firstEvent)
+            #expect(r.status == 200)
+        }
     }
 
     @Test func theMCPSwitchIsLive() async throws {

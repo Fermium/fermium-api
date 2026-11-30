@@ -7,8 +7,11 @@ public struct APILimits: Sendable {
     public var maxHeaderBytes: Int
     public var requestsPerMinute: Int
     public var buckets: [String: Int]
+    public var refusesOversizeBeforeReading: Bool
 
-    public init(maxBodyBytes: Int = 64 * 1024 * 1024, maxHeaderBytes: Int = 32 * 1024, requestsPerMinute: Int = 120, buckets: [String: Int] = [:]) {
+    public init(maxBodyBytes: Int = 64 * 1024 * 1024, maxHeaderBytes: Int = 32 * 1024, requestsPerMinute: Int = 120, buckets: [String: Int] = [:],
+                refusesOversizeBeforeReading: Bool = true) {
+        self.refusesOversizeBeforeReading = refusesOversizeBeforeReading
         self.maxBodyBytes = maxBodyBytes
         self.maxHeaderBytes = maxHeaderBytes
         self.requestsPerMinute = requestsPerMinute

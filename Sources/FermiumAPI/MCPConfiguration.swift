@@ -90,9 +90,13 @@ public struct MCPConfiguration: Sendable {
     public var tools: [MCPTool]
     public var originPolicy: RequestGuard.OriginPolicy
     public var idleTimeout: TimeInterval
+    public var checksOriginBeforeSession: Bool
+    public var rateLimited: Bool
 
     public init(name: String, instructions: String, tools: [MCPTool], originPolicy: RequestGuard.OriginPolicy = .allowLoopback,
-                idleTimeout: TimeInterval = 3600) {
+                idleTimeout: TimeInterval = 3600, checksOriginBeforeSession: Bool = true, rateLimited: Bool = true) {
+        self.checksOriginBeforeSession = checksOriginBeforeSession
+        self.rateLimited = rateLimited
         self.name = name
         self.instructions = instructions
         self.tools = tools

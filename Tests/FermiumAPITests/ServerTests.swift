@@ -162,6 +162,17 @@ private func run(_ body: (Harness) async throws -> Void, limits: APILimits? = ni
                 #expect(await h.exchange(h.post("/v1/print", body: Data(repeating: 0x78, count: 1024), type: "application/pdf")).status == 200)
             }, limits: APILimits(maxBodyBytes: 1024, requestsPerMinute: 120, buckets: ["print": 30]))
         }
+
+        @Test func oversizeBodyCanBeCountedWhileReading() async throws {
+            try await run({ h in
+                let r = await h.exchange(h.post("/v1/print", body: Data(repeating: 0x78, count: 2048), type: "application/pdf"))
+                #expect(r.status == 413)
+                #expect(r.text.contains("Requests can be at most 0 MB."))
+                let unauthorised = await h.exchange(RawRequest(method: "POST", path: "/v1/print", headers: [("Content-Type", "application/pdf")], body: Data(repeating: 0x78, count: 2048)))
+                #expect(unauthorised.status == 401)
+                #expect(await h.exchange(h.post("/v1/print", body: Data(repeating: 0x78, count: 1024), type: "application/pdf")).status == 200)
+            }, limits: APILimits(maxBodyBytes: 1024, requestsPerMinute: 120, buckets: ["print": 30], refusesOversizeBeforeReading: false))
+        }
     }
 
     struct ServerRateLimitTests {
