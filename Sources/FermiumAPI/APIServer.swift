@@ -12,12 +12,16 @@ public final class APIServerState: Sendable {
         public var http = true
         public var mcp = false
         public var port = 0
+        /// Lets /mcp answer without the token, for MCP clients on this Mac that can't send one. Only requests
+        /// with no Origin header qualify, so web pages still need the token; the peer and Host checks still apply.
+        public var mcpWithoutToken = false
 
-        public init(token: String = "", http: Bool = true, mcp: Bool = false, port: Int = 0) {
+        public init(token: String = "", http: Bool = true, mcp: Bool = false, port: Int = 0, mcpWithoutToken: Bool = false) {
             self.token = token
             self.http = http
             self.mcp = mcp
             self.port = port
+            self.mcpWithoutToken = mcpWithoutToken
         }
     }
 
@@ -134,7 +138,9 @@ struct APIResponder: HTTPResponder {
             guard s.mcp else { return .error(.notFound(wire("MCP server is off"), code: "mcp_off")) }
             if mcp.checksOriginBeforeSession,
                let refused = guardrail.checkOrigin(request.headers[.origin], policy: mcp.originPolicy, method: method, path: path) { return refused }
-            if let refused = guardrail.checkBearer(request.headers[.authorization], token: s.token, method: method, path: path) { return refused }
+            let tokenless = s.mcpWithoutToken && request.headers[.origin] == nil && request.headers[.authorization] == nil
+            if !tokenless,
+               let refused = guardrail.checkBearer(request.headers[.authorization], token: s.token, method: method, path: path) { return refused }
             if mcp.rateLimited, let wait = limiter.admit(bucket: nil) {
                 return .error(code: "rate_limited", message: wire("Too many requests. Try again in \(wait) seconds"), status: 429, headers: [("Retry-After", String(wait))])
             }
