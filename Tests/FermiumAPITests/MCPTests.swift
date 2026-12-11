@@ -453,3 +453,34 @@ extension ServerTests.ServerDocsAndSwitchTests {
         #expect(log.range(of: "POST /mcp 200 ", options: .regularExpression) != nil)
     }
 }
+
+@Suite(.serialized) struct MCPWithoutTokenTests {
+    static func initialize(_ h: Harness, _ headers: [(String, String)]) async -> RawResponse {
+        await h.exchange(RawRequest(method: "POST", path: "/mcp",
+                                    headers: [("Content-Type", "application/json"), ("Accept", "application/json, text/event-stream")] + headers,
+                                    body: Data(MCPClient.initializeBody.utf8)), mode: .firstEvent)
+    }
+
+    @Test func offByDefault() async throws {
+        try await runMCP { h in
+            #expect(await Self.initialize(h, []).status == 401)
+        }
+    }
+
+    @Test func localClientsWithoutAnOriginNeedNoToken() async throws {
+        try await runMCP { h in
+            h.server.state.update { $0.mcpWithoutToken = true }
+            let plain = await Self.initialize(h, [])
+            #expect(plain.status == 200)
+            #expect(plain.header("Mcp-Session-Id") != nil)
+            // A web page always sends Origin: it still needs the token, from any origin.
+            #expect(await Self.initialize(h, [("Origin", "http://localhost:3000")]).status == 401)
+            #expect(await Self.initialize(h, [("Origin", "https://example.com")]).status == 403)
+            // A token that is sent is still checked.
+            #expect(await Self.initialize(h, [("Authorization", "Bearer wrong")]).status == 401)
+            #expect(await Self.initialize(h, h.auth()).status == 200)
+            // The HTTP API keeps its token.
+            #expect(await h.exchange(h.get("/v1/health", authorised: false)).status == 401)
+        }
+    }
+}
